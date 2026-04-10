@@ -30,10 +30,23 @@ const addCamera = async (req, res) => {
 // DELETE /api/cameras/:id
 const deleteCamera = async (req, res) => {
   try {
-    const camera = await Camera.findByIdAndDelete(req.params.id);
+    const camera = await Camera.findById(req.params.id);
     if (!camera) return res.status(404).json({ success: false, message: 'Camera not found' });
-    res.json({ success: true, message: 'Camera deleted' });
+
+    // Deletion permissions: 
+    // 1. Admins can delete any camera node.
+    // 2. General/Army users can only delete nodes they are assigned to.
+    const isAdmin = req.user && req.user.role === 'admin';
+    const isAssigned = camera.assignedTo && camera.assignedTo.some(id => id.toString() === req.user._id.toString());
+
+    if (!isAdmin && !isAssigned) {
+      return res.status(403).json({ success: false, message: 'Unauthorized: You do not have permission to delete this camera node' });
+    }
+
+    await Camera.findByIdAndDelete(req.params.id);
+    res.json({ success: true, message: `Camera "${camera.name}" deleted successfully` });
   } catch (err) {
+    console.error('Delete error:', err);
     res.status(500).json({ success: false, message: 'Server error during deletion' });
   }
 };

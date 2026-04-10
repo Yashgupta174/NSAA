@@ -3,7 +3,8 @@ import { cameraAPI } from '../lib/api';
 import { useAuth } from '../contexts/AuthContext';
 import { LiveCameraMonitoring } from './LiveCameraMonitoring';
 import { motion } from 'motion/react';
-import { Shield, Camera, LogOut, Play, Wifi, WifiOff, ChevronRight } from 'lucide-react';
+import { Shield, Camera, LogOut, Play, Wifi, WifiOff, ChevronRight, Trash2 } from 'lucide-react';
+import { toast } from 'sonner';
 
 interface GeneralDashboardProps {
   onBack: () => void;
@@ -30,6 +31,17 @@ export function GeneralDashboard({ onBack }: GeneralDashboardProps) {
   useEffect(() => {
     fetchCameras();
   }, [fetchCameras]);
+
+  const handleDeleteCamera = async (id: string, name: string) => {
+    if (id === 'default-1') return;
+    try {
+      await cameraAPI.deleteCamera(id);
+      toast.success(`Node "${name}" removed successfully`);
+      fetchCameras();
+    } catch {
+      toast.error('Failed to remove camera node');
+    }
+  };
 
   const liveCameras = cameras.length > 0
     ? cameras.map(c => ({ id: c._id, name: c.name, type: c.type || 'ip', url: c.streamUrl }))
@@ -110,6 +122,17 @@ export function GeneralDashboard({ onBack }: GeneralDashboardProps) {
                     <Wifi className="h-3.5 w-3.5 text-emerald-500 shrink-0" />
                   ) : (
                     <WifiOff className="h-3.5 w-3.5 text-gray-600 shrink-0" />
+                  )}
+                  {cam.id !== 'default-1' && (
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleDeleteCamera(cam.id, cam.name);
+                      }}
+                      className="p-1.5 rounded-md hover:bg-red-900/20 text-gray-600 hover:text-red-400 transition-colors"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
                   )}
                 </motion.div>
               ))}

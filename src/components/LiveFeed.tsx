@@ -22,10 +22,20 @@ export function LiveFeed({ url, type, className = '', onStreamStarted, onStreamE
   const [isLoading, setIsLoading] = useState(false);
 
   // Determine if this node should use local hardware capture
-  // Only use local capture if it's a phone/webcam AND no external URL is provided
-  const isLocalDevice = (type === 'phone' || type === 'webcam') && (!url || url === 'DEVICE_INTERNAL');
+  const normalizedType = type?.toLowerCase().trim();
+  const normalizedUrl = url?.trim();
+  
+  const isLocalDevice = (normalizedType === 'phone' || normalizedType === 'webcam' || normalizedType === 'fixed') && 
+    (!normalizedUrl || normalizedUrl === 'DEVICE_INTERNAL' || normalizedUrl === '');
 
   useEffect(() => {
+    console.group(`LiveFeed Diagnosis [Node: ${normalizedType}]`);
+    console.log('Type:', normalizedType);
+    console.log('URL:', normalizedUrl);
+    console.log('IsLocalDevice:', isLocalDevice);
+    console.log('Secure Context:', window.isSecureContext);
+    console.groupEnd();
+
     if (isLocalDevice) {
       startLocalCamera();
     } else {
@@ -37,33 +47,53 @@ export function LiveFeed({ url, type, className = '', onStreamStarted, onStreamE
     };
   }, [url, type, isLocalDevice]);
 
+  // Sync stream to video element
+  useEffect(() => {
+    if (stream && videoRef.current) {
+      videoRef.current.srcObject = stream;
+      videoRef.current.play().catch(e => console.warn("Auto-play prevented:", e));
+    }
+  }, [stream]);
+
   const startLocalCamera = async () => {
     setIsLoading(true);
     setError(null);
+
+    if (!window.isSecureContext && window.location.hostname !== 'localhost') {
+      console.error('SECURE CONTEXT REQUIRED: Camera access is blocked by the browser on non-HTTPS origins.');
+      setError('PROTOCOL_ERROR: HTTPS REQUIRED');
+      setIsLoading(false);
+      return;
+    }
+
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      setError('API_UNSUPPORTED');
+      setIsLoading(false);
+      return;
+    }
+
     try {
-      // Release existing stream if any
       stopLocalCamera();
 
-      const mediaStream = await navigator.mediaDevices.getUserMedia({
+      const constraints = {
         video: { 
-          // Use 'environment' for phone-based surveillance, 'user' for webcam
-          facingMode: type === 'phone' ? 'environment' : 'user',
+          facingMode: normalizedType === 'phone' ? { ideal: 'environment' } : { ideal: 'user' },
           width: { ideal: 1280 },
-          height: { ideal: 720 }
+          height: { ideal: 720 },
+          frameRate: { ideal: 30 }
         },
         audio: false
-      });
-      
+      };
+
+      const mediaStream = await navigator.mediaDevices.getUserMedia(constraints);
       setStream(mediaStream);
-      if (videoRef.current) {
-        videoRef.current.srcObject = mediaStream;
-      }
       onStreamStarted?.(mediaStream);
     } catch (err: any) {
-      console.error('Camera access error:', err);
-      let errorMsg = 'HARDWARE_FAULT';
-      if (err.name === 'NotAllowedError') errorMsg = 'PERMISSION_DENIED';
-      if (err.name === 'NotFoundError') errorMsg = 'NO_HARDWARE_FOUND';
+      console.error('Handshake Failure:', err);
+      let errorMsg = 'UPLINK_FAULT';
+      if (err.name === 'NotAllowedError') errorMsg = 'ACCESS_DENIED';
+      if (err.name === 'NotFoundError') errorMsg = 'HARDWARE_ABSENT';
+      if (err.name === 'NotReadableError') errorMsg = 'HARDWARE_IN_USE';
       
       setError(errorMsg);
       onStreamError?.(err);
@@ -77,13 +107,11 @@ export function LiveFeed({ url, type, className = '', onStreamStarted, onStreamE
       stream.getTracks().forEach(track => track.stop());
       setStream(null);
     }
-    if (videoRef.current) {
-      videoRef.current.srcObject = null;
-    }
+    if (videoRef.current) videoRef.current.srcObject = null;
   };
 
   return (
-    <div className={`relative w-full h-full bg-black overflow-hidden ${className}`}>
+    <div className={`relative w-full h-full bg-[#0A0F1C] overflow-hidden ${className}`}>
       {isLocalDevice ? (
         <>
           <video
@@ -91,7 +119,7 @@ export function LiveFeed({ url, type, className = '', onStreamStarted, onStreamE
             autoPlay
             playsInline
             muted
-            className="w-full h-full object-cover opacity-80"
+            className="w-full h-full object-cover opacity-100 mix-blend-screen"
           />
           
           <AnimatePresence>
@@ -100,21 +128,28 @@ export function LiveFeed({ url, type, className = '', onStreamStarted, onStreamE
                 initial={{ opacity: 0 }} 
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
-                className="absolute inset-0 flex flex-col items-center justify-center bg-black/80 backdrop-blur-md z-30 p-6 text-center"
+                className="absolute inset-0 flex flex-col items-center justify-center bg-black/90 backdrop-blur-xl z-50 p-6 text-center border border-red-500/30"
               >
-                <div className="p-3 bg-red-500/10 rounded-full mb-4 border border-red-500/30 shadow-[0_0_20px_rgba(239,68,68,0.2)]">
-                  <AlertTriangle className="h-8 w-8 text-red-500" />
+                <div className="p-4 bg-red-500/10 rounded-full mb-4 border border-red-500/20">
+                  <AlertTriangle className="h-10 w-10 text-red-500 animate-pulse" />
                 </div>
-                <h3 className="text-red-500 font-bold tracking-[0.3em] uppercase text-xs mb-2">Node Sync Failure</h3>
-                <p className="text-red-400/70 font-mono text-[10px] uppercase mb-6 tracking-widest">{error}</p>
+                <h3 className="text-red-500 font-bold tracking-[0.4em] uppercase text-sm mb-2">Node Encryption Error</h3>
+                <p className="text-red-400 font-mono text-[10px] uppercase mb-8 tracking-widest bg-red-950/30 px-4 py-2 rounded">{error}</p>
+                
+                {error.includes('HTTPS') && (
+                  <p className="text-amber-500/70 text-[9px] uppercase tracking-widest mb-6 max-w-xs leading-relaxed">
+                    Browser security protocols prevent camera access on non-secure connections. Please switch to HTTPS.
+                  </p>
+                )}
+
                 <button 
                   onClick={(e) => {
                     e.stopPropagation();
                     startLocalCamera();
                   }}
-                  className="px-6 py-2.5 bg-red-500/10 border border-red-500/40 text-red-500 text-[10px] font-black tracking-[0.2em] uppercase hover:bg-red-500 hover:text-white transition-all rounded-sm"
+                  className="px-8 py-3 bg-red-500 text-white text-[10px] font-black tracking-[0.3em] uppercase hover:bg-red-600 transition-all rounded-sm shadow-[0_0_20px_rgba(239,68,68,0.4)]"
                 >
-                  <RefreshCw className="h-3 w-3 mr-2 inline" /> Initialise Uplink
+                  <RefreshCw className="h-4 w-4 mr-2 inline" /> Attempt Re-Sync
                 </button>
               </motion.div>
             )}
@@ -124,13 +159,13 @@ export function LiveFeed({ url, type, className = '', onStreamStarted, onStreamE
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
-                className="absolute inset-0 flex flex-col items-center justify-center bg-black/40 z-20"
+                className="absolute inset-0 flex flex-col items-center justify-center bg-[#050B14]/80 backdrop-blur-sm z-40"
               >
                 <div className="relative">
-                  <div className="h-10 w-10 border-2 border-emerald-500/20 rounded-full" />
-                  <div className="absolute inset-0 h-10 w-10 border-2 border-emerald-500 border-t-transparent rounded-full animate-spin" />
+                  <div className="h-14 w-14 border-4 border-emerald-500/10 rounded-full" />
+                  <div className="absolute inset-0 h-14 w-14 border-4 border-emerald-500 border-t-transparent rounded-full animate-spin" />
                 </div>
-                <p className="mt-4 text-[9px] text-emerald-500 font-bold tracking-[0.4em] uppercase animate-pulse">Syncing Sensor...</p>
+                <p className="mt-6 text-[10px] text-emerald-500 font-bold tracking-[0.5em] uppercase animate-pulse">Establishing Tactical Link...</p>
               </motion.div>
             )}
           </AnimatePresence>

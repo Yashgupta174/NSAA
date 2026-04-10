@@ -75,7 +75,7 @@ exports.getDashboard = async (req, res) => {
     let alertCount = DEMO_ALERTS.filter(a => a.status === 'active').length;
 
     try {
-      const dbCameras = await Camera.find({ status: 'active' });
+      const dbCameras = await Camera.find({ assignedTo: req.user._id, status: 'active' });
       if (dbCameras.length > 0) cameraCount = dbCameras.length;
     } catch (_) {}
 
@@ -113,9 +113,10 @@ exports.getCameras = async (req, res) => {
     let cameras = DEMO_CAMERAS;
 
     try {
-      const dbCameras = await Camera.find({});
+      const dbCameras = await Camera.find({ assignedTo: req.user._id }).sort({ createdAt: -1 });
       if (dbCameras.length > 0) {
         cameras = dbCameras.map((c, i) => ({
+          _id: c._id, // Ensure internal ID is passed for deletion/management
           cameraId: c._id.toString().slice(-6).toUpperCase(),
           name: c.name,
           location: c.location,

@@ -9,7 +9,7 @@ router.use(protect);
 
 router.get('/', getCameras);
 router.post('/', requireRole('admin', 'general', 'army'), addCamera);
-router.delete('/:id', requireRole('admin'), deleteCamera);
+router.delete('/:id', requireRole('admin', 'general', 'army'), deleteCamera);
 router.post('/assign', requireRole('admin'), assignCamera);
 router.patch('/:id/threat', requireRole('admin', 'army'), updateThreatLevel);
 

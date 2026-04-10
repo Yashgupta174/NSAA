@@ -7,6 +7,7 @@ import { EntryScreen } from './components/EntryScreen';
 import { CategorySelection } from './components/CategorySelection';
 import { CameraSelectionScreen } from './components/CameraSelectionScreen';
 import { CameraConnectionSetup } from './components/CameraConnectionSetup';
+import { ArmyCameraSetup } from './components/ArmyCameraSetup';
 import { LiveCameraMonitoring } from './components/LiveCameraMonitoring';
 import { ArmyCommandCenter } from './components/ArmyCommandCenter';
 import { ArmyPostActionAnalysis } from './components/ArmyPostActionAnalysis';
@@ -18,6 +19,7 @@ import { OutputScreen } from './components/OutputScreen';
 import { GeneralScreeningOutput } from './components/GeneralScreeningOutput';
 import { AdminDashboard } from './components/AdminDashboard';
 import { GeneralDashboard } from './components/GeneralDashboard';
+import { ArmyRecordedSetup } from './components/ArmyRecordedSetup';
 import { Toaster } from './components/ui/sonner';
 
 type Screen =
@@ -38,7 +40,8 @@ type Screen =
   | 'adminDashboard'
   | 'generalDashboard'
   | 'armyCommandCenter'
-  | 'armyPostAction';
+  | 'armyPostAction'
+  | 'armyRecordedSetup';
 
 type AppState = {
   screen: Screen;
@@ -104,10 +107,14 @@ function AppInner() {
 
   // ── Army: Mode Selection ──────────────────────────────────────────────────
   const handleModeSelect = (mode: 'live' | 'recorded') => {
-    if (mode === 'live') {
-      setAppState({ ...appState, screen: 'cameraSelection', mode });
+    if (appState.category === 'army') {
+      if (mode === 'live') {
+        setAppState({ ...appState, screen: 'cameraConnection', mode });
+      } else {
+        setAppState({ ...appState, screen: 'armyRecordedSetup', mode });
+      }
     } else {
-      setAppState({ ...appState, screen: 'targetUpload', mode });
+      setAppState({ ...appState, screen: 'cameraSelection', mode });
     }
   };
 
@@ -130,10 +137,29 @@ function AppInner() {
     setAppState({ ...appState, screen: 'cameraConnection', cameraType });
   };
 
+  const handleArmyRecordedComplete = (targets: File[], videos: File[]) => {
+    setAppState({ 
+      ...appState, 
+      screen: 'armyPostAction', 
+      targetImages: targets, 
+      recordedVideos: videos 
+    });
+  };
+
   // ── Camera connected → Flow bridge ───────────────────────────────────────
-  const handleCameraConnectionComplete = (cameras: Array<{ id: string; name: string; type: string }>) => {
+  const handleCameraConnectionComplete = (cameras: Array<{ id: string; name: string; type: string }>, targetImages?: File[]) => {
     if (appState.category === 'army') {
-      setAppState({ ...appState, screen: 'targetUpload', connectedCameras: cameras });
+      // If targets were already injected during camera setup, go straight to command center
+      if (targetImages && targetImages.length > 0) {
+        setAppState({ 
+          ...appState, 
+          screen: 'armyCommandCenter', 
+          connectedCameras: cameras, 
+          targetImages: targetImages 
+        });
+      } else {
+        setAppState({ ...appState, screen: 'targetUpload', connectedCameras: cameras });
+      }
     } else {
       setAppState({ ...appState, screen: 'liveMonitoring', connectedCameras: cameras });
     }
@@ -224,11 +250,18 @@ function AppInner() {
       )}
 
       {appState.screen === 'cameraConnection' && (
-        <CameraConnectionSetup
-          cameraType={appState.cameraType || 'ip'}
-          onBack={appState.category === 'army' ? handleBackToCategory : handleBackToLogin}
-          onComplete={handleCameraConnectionComplete}
-        />
+        appState.category === 'army' ? (
+          <ArmyCameraSetup 
+            onBack={handleBackToCategory}
+            onComplete={handleCameraConnectionComplete}
+          />
+        ) : (
+          <CameraConnectionSetup
+            cameraType={appState.cameraType || 'ip'}
+            onBack={handleBackToLogin}
+            onComplete={handleCameraConnectionComplete}
+          />
+        )
       )}
 
       {appState.screen === 'targetUpload' && (
@@ -243,6 +276,13 @@ function AppInner() {
           targetImages={appState.targetImages || []}
           onBack={handleBackToCategory}
           onComplete={handleMediaUploadComplete}
+        />
+      )}
+
+      {appState.screen === 'armyRecordedSetup' && (
+        <ArmyRecordedSetup
+          onBack={handleBackToCategory}
+          onComplete={handleArmyRecordedComplete}
         />
       )}
 
